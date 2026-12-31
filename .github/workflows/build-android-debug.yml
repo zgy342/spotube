@@ -7,7 +7,7 @@ on:
       - build/android-debug
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -35,9 +35,28 @@ jobs:
       - name: Build Android debug APK
         run: ./gradlew :composeApp:assembleStableDebug --console=plain
 
+      - name: Rename APK
+        run: cp composeApp/build/outputs/apk/stable/debug/*.apk Spotube-android-debug.apk
+
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: spotube-android-debug
-          path: composeApp/build/outputs/apk/stable/debug/*.apk
+          path: Spotube-android-debug.apk
           if-no-files-found: error
+
+      - name: Publish fork prerelease
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-debug-3403
+          name: Spotube Android debug APK (PR #3403)
+          body: |
+            Debug APK built by the fork-only workflow from `build/android-debug`
+            (upstream PR #3403 plus its header-forwarding changes).
+
+            This app supports plugin-supplied HTTP headers. A Bilibili plugin build
+            that actually sends Referer/User-Agent is still required for Bilibili 192k.
+          files: Spotube-android-debug.apk
+          prerelease: true
+          draft: false
+          overwrite_files: true
