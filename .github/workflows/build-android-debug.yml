@@ -1,4 +1,4 @@
-name: Build Android Debug APK
+name: Build Android Release Test APK
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    name: Android debug APK
+    name: Android release test APK
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -32,31 +32,65 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Build Android debug APK
-        run: ./gradlew :composeApp:assembleStableDebug --console=plain
+      - name: Generate test release keystore
+        env:
+          KEYSTORE_PASSWORD: spotube-test-pass-3403
+        run: |
+          keytool -genkeypair -v \
+            -keystore "$RUNNER_TEMP/spotube-test-release.jks" \
+            -storetype PKCS12 \
+            -alias spotube-test \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEYSTORE_PASSWORD" \
+            -dname "CN=Spotube Test Release, OU=Test, O=Spotube Fork, L=Local, ST=Local, C=US"
+
+      - name: Configure test release signing
+        working-directory: composeApp
+        env:
+          KEYSTORE_PASSWORD: spotube-test-pass-3403
+        run: |
+          cat >> local.properties <<EOF
+          release.signing.storeFile=${RUNNER_TEMP}/spotube-test-release.jks
+          release.signing.storePassword=${KEYSTORE_PASSWORD}
+          release.signing.keyAlias=spotube-test
+          release.signing.keyPassword=${KEYSTORE_PASSWORD}
+          EOF
+
+      - name: Build Android release APK
+        run: ./gradlew :composeApp:assembleStableRelease --console=plain
 
       - name: Rename APK
-        run: cp composeApp/build/outputs/apk/stable/debug/*.apk Spotube-android-debug.apk
+        run: cp composeApp/build/outputs/apk/stable/release/*.apk Spotube-android-release-test.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: spotube-android-debug
-          path: Spotube-android-debug.apk
+          name: spotube-android-release-test
+          path: Spotube-android-release-test.apk
           if-no-files-found: error
+
+      - name: Remove superseded debug APK asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete-asset android-debug-3403 Spotube-android-debug.apk --yes || true
 
       - name: Publish fork prerelease
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-debug-3403
-          name: Spotube Android debug APK (PR #3403)
+          name: Spotube Android release-test APK (PR #3403)
           body: |
-            Debug APK built by the fork-only workflow from `build/android-debug`
+            **Release-test APK** built by the fork-only workflow from `build/android-debug`
             (upstream PR #3403 plus its header-forwarding changes).
 
-            This app supports plugin-supplied HTTP headers. A Bilibili plugin build
-            that actually sends Referer/User-Agent is still required for Bilibili 192k.
-          files: Spotube-android-debug.apk
+            Built with `assembleStableRelease` (non-debuggable, optimized/stripped Rust),
+            signed with a throw-away test keystore — not an official Spotube signature.
+            Uninstall any official/debug Spotube build before installing this APK.
+
+            This app supports plugin-supplied HTTP headers. Use it with the
+            `bilibili-audio` v0.11.0-beta.1 plugin pre-release for Bilibili Referer/UA.
+          files: Spotube-android-release-test.apk
           prerelease: true
           draft: false
           overwrite_files: true
